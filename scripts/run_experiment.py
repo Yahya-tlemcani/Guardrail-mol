@@ -17,6 +17,7 @@ import yaml
 from rdkit import RDLogger
 
 from guardrail_mol.data import clean, smoke_smiles, split
+from guardrail_mol.data.cache import cached_clean
 from guardrail_mol.eval import summarize
 from guardrail_mol.generator import Vocabulary, matched_gru_width, pretrain, sample
 from guardrail_mol.generator.vae import evaluate_vae, evolve, fit_vae
@@ -353,6 +354,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("configs/core.yaml"))
     parser.add_argument("--data", type=Path, default=Path("data/zinc250k.csv"))
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--cache-dir", type=Path, help="Share preprocessing between corpus runs")
     parser.add_argument("--r0-only", action="store_true", help="Run the R0 diagnostic only")
     parser.add_argument("--limit", type=int, help="Select this many ZINC rows before cleaning")
     parser.add_argument(
@@ -388,7 +390,14 @@ def main() -> None:
         indices = np.random.default_rng(2026).choice(len(raw), args.limit, replace=False)
         raw = [raw[i] for i in indices]
     data_hash = hashlib.sha256("\n".join(raw).encode("utf-8")).hexdigest()
-    rows, config["max_length"] = clean(raw, Oracle())
+    print(f"Preparing experiment on {device}", flush=True)
+    cache_hit = None
+    if args.fast and args.cache_dir is None:
+        rows, config["max_length"] = clean(raw, Oracle())
+    else:
+        cache_dir = args.cache_dir or args.data.parent / "preprocessed"
+        rows, config["max_length"], cache_hit = cached_clean(raw, data_hash, cache_dir)
+    print(f"Prepared {len(rows):,} molecules (cache hit: {cache_hit})", flush=True)
     config["max_length"] += 1
     if (args.trial or args.limit or args.r0_only) and args.output is None:
         parser.error("Specify a separate --output for diagnostic and subset runs")
@@ -406,6 +415,7 @@ def main() -> None:
         cleaned=len(rows),
         selfies_length_cap=config["max_length"] - 1,
         data_sha256=data_hash,
+        preprocessing_cache_hit=cache_hit,
         data_limit=args.limit,
         trial=args.trial,
         packages={

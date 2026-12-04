@@ -2,11 +2,11 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
+# Colab sets an inline backend that may be absent in a separate virtual environment.
+os.environ["MPLBACKEND"] = "Agg"
 
 import matplotlib.pyplot as plt
 import numpy as np

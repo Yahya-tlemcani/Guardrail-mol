@@ -35,3 +35,22 @@ def test_graph_edges():
     assert graph("CCO").edge_index.shape == (2, 4)
     assert graph("C").edge_attr.shape == (0, EDGE_DIM)
     assert graph("invalid") is None
+
+
+def test_preprocessing_cache_reuses_exact_rows_and_recovers(tmp_path, monkeypatch):
+    from guardrail_mol.data import cache
+
+    raw = ["CCO", "CCN", "C"]
+    rows, cap, hit = cache.cached_clean(raw, "corpus-a", tmp_path)
+    assert not hit
+
+    def unexpected_clean(*args):
+        raise AssertionError("Warm cache must skip RDKit preprocessing")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cache, "clean", unexpected_clean)
+        assert cache.cached_clean(raw, "corpus-a", tmp_path) == (rows, cap, True)
+
+    next(tmp_path.glob("*.jsonl.gz")).write_bytes(b"incomplete data")
+    assert cache.cached_clean(raw, "corpus-a", tmp_path) == (rows, cap, False)
+    assert not cache.cached_clean(["CCO"], "corpus-b", tmp_path)[2]
