@@ -52,13 +52,23 @@ def measure(judge, smiles: list[str], oracle: Oracle, target: str, reference: li
     return means, std, labels(smiles, oracle, target), similarity
 
 
-def draw(model, count: int, vocab: Vocabulary, config: dict, device: str) -> list[str]:
+def draw(
+    model,
+    count: int,
+    vocab: Vocabulary,
+    config: dict,
+    device: str,
+    lengths: list[int] | None = None,
+) -> list[str]:
     """Generate canonical molecules in bounded batches."""
-    return [
-        vocab.decode(row[1:])
-        for start in range(0, count, 128)
-        for row in sample(model, min(128, count - start), config["max_length"], device).tolist()
-    ]
+    smiles = []
+    for start in range(0, count, 128):
+        batch = sample(model, min(128, count - start), config["max_length"], device)
+        for row in batch[:, 1:].tolist():
+            smiles.append(vocab.decode(row))
+            if lengths is not None:
+                lengths.append(sum(token > 2 for token in row))
+    return smiles
 
 
 def rl_run(
@@ -86,7 +96,11 @@ def rl_run(
     mode = f"R1 beta={beta:g}" if regime == "R1" else regime
     kl = 0.0
     for step in range(config["rl_steps"] + 1):
-        smiles = draw(model, config["eval_size"], vocab, config, device)
+        devices = [torch.cuda.current_device()] if device == "cuda" else []
+        lengths = []
+        with torch.random.fork_rng(devices=devices):
+            torch.manual_seed(seed * 10_000 + step)
+            smiles = draw(model, config["eval_size"], vocab, config, device, lengths)
         mean, std, truth, sim = measure(judge, smiles, evaluation, config["target"], reference)
         for unique in (False, True):
             scores = summarize(smiles, mean, std, truth, q, seen, unique)
@@ -99,7 +113,7 @@ def rl_run(
                     **scores,
                     kl=kl,
                     oracle_queries=privileged.calls,
-                    mean_length=float(np.mean([len(s) for s in smiles])),
+                    mean_length=float(np.mean(lengths)),
                 )
             )
         if step in (0, config["rl_steps"] // 2, config["rl_steps"]):
@@ -133,7 +147,8 @@ def rl_run(
             cm, cs = judge.predict(calibration)
             cy = labels(calibration, privileged, config["target"])
             q = calibrate(cy, cm, cs, config["alpha"])
-        ids = sample(model, config["rl_batch"], config["max_length"], device)
+        rollout_logp = []
+        ids = sample(model, config["rl_batch"], config["max_length"], device, rollout_logp)
         batch = [vocab.decode(row[1:]) for row in ids.tolist()]
         before = privileged.calls, evaluation.calls
         if regime == "R_oracle":
@@ -165,6 +180,7 @@ def rl_run(
             ids,
             torch.tensor(terminal, device=device, dtype=torch.float32),
             config,
+            torch.stack(rollout_logp, dim=1),
         )
     dump(output / f"top_{seed}_{regime}_{beta:g}.csv", list(top.values()))
     return logs, points
@@ -173,6 +189,7 @@ def rl_run(
 def run(config: dict, rows, output: Path, device: str) -> None:
     """Train the core components and persist each completed seed."""
     all_rl, all_samples, all_judge, all_lm, all_vae, all_es, all_test = [], [], [], [], [], [], []
+    distribution_rows = []
     for seed in config["seeds"]:
         seed_all(seed)
         pools = split(rows, config["pools"], seed)
@@ -237,12 +254,21 @@ def run(config: dict, rows, output: Path, device: str) -> None:
         validation = [r.selfies for r in val]
         seen = {r.smiles for r in pools["P_gen"]}
         vocab = Vocabulary(text)
+        rng = np.random.default_rng(seed)
+        selected = rng.choice(len(text), min(config["sample_size"], len(text)), replace=False)
+        distribution_rows.extend(
+            dict(seed=seed, model="P_gen", property=r.labels[config["target"]])
+            for r in (pools["P_gen"][i] for i in selected)
+        )
         for kind in ("GRU", "Transformer"):
             seed_all(seed)
             lm, nll = pretrain(text, validation, vocab, config, kind, device)
             smiles = draw(lm, config["sample_size"], vocab, config, device)
             predictions = judge.predict(smiles)
             truth = labels(smiles, Oracle(), config["target"])
+            distribution_rows.extend(
+                dict(seed=seed, model=kind, property=value) for value in truth if np.isfinite(value)
+            )
             for unique in (False, True):
                 metrics = summarize(smiles, *predictions, truth, q, seen, unique)
                 all_lm.append(dict(seed=seed, model=kind, nll=nll, unique=unique, **metrics))
@@ -285,6 +311,7 @@ def run(config: dict, rows, output: Path, device: str) -> None:
             ("vae", all_vae),
             ("es", all_es),
             ("test_predictions", all_test),
+            ("property_distribution", distribution_rows),
         ):
             dump(output / f"{name}.csv", values)
         print(
@@ -358,6 +385,7 @@ def main() -> None:
     )
     (output / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     run(config, rows, output, device)
+    print(f"Completed {len(config['seeds'])} seeds on {device}: {output}", flush=True)
 
 
 if __name__ == "__main__":

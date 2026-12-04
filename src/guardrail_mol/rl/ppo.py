@@ -35,12 +35,16 @@ def update(
     ids: torch.Tensor,
     terminal: torch.Tensor,
     config: dict,
+    rollout_logp: torch.Tensor | None = None,
 ) -> float:
     """Apply PPO updates with matched rollout masks and dropout disabled."""
     model.eval()
     mask = ids[:, 1:].ne(PAD)
     with torch.no_grad():
         old, values, _ = statistics(model, ids)
+        if rollout_logp is not None:
+            torch.testing.assert_close(old[mask], rollout_logp[mask], atol=2e-4, rtol=2e-4)
+            old = rollout_logp
         fixed, _, _ = statistics(reference, ids)
         kl = (old - fixed).masked_fill(~mask, 0)
         shaped = -config["kl"] * kl
@@ -53,7 +57,7 @@ def update(
         logp, value, entropy = statistics(model, ids)
         ratio = (logp[mask] - old[mask]).exp()
         if epoch == 0:
-            torch.testing.assert_close(ratio.detach(), torch.ones_like(ratio))
+            torch.testing.assert_close(ratio.detach(), torch.ones_like(ratio), atol=3e-4, rtol=3e-4)
         clipped = ratio.clamp(1 - config["clip"], 1 + config["clip"])
         loss = (
             -torch.minimum(ratio * adv, clipped * adv).mean()

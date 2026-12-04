@@ -51,6 +51,10 @@ class LanguageModel(nn.Module):
             self.position = nn.Embedding(config["max_length"] + 2, width)
             layer = nn.TransformerEncoderLayer(width, config["heads"], width * 4, batch_first=True)
             self.body = nn.TransformerEncoder(layer, depth, enable_nested_tensor=False)
+            for block in self.body.layers:
+                for parameter in block.parameters():
+                    if parameter.ndim > 1:
+                        nn.init.xavier_uniform_(parameter)
         else:
             self.body = nn.GRU(width, width, depth, batch_first=True)
         self.token_head = nn.Linear(width, size)
@@ -77,13 +81,22 @@ def distribution(logits: torch.Tensor) -> Categorical:
 
 
 @torch.no_grad()
-def sample(model: LanguageModel, size: int, steps: int, device: str) -> torch.Tensor:
+def sample(
+    model: LanguageModel,
+    size: int,
+    steps: int,
+    device: str,
+    log_probs: list[torch.Tensor] | None = None,
+) -> torch.Tensor:
     """Sample autoregressively and right-pad completed rows."""
     ids = torch.full((size, 1), BOS, device=device)
     active = torch.ones(size, dtype=torch.bool, device=device)
     for _ in range(steps):
         logits, _ = model(ids)
-        action = distribution(logits[:, -1]).sample()
+        policy = distribution(logits[:, -1])
+        action = policy.sample()
+        if log_probs is not None:
+            log_probs.append(policy.log_prob(action))
         action = action.masked_fill(~active, PAD)
         ids = torch.cat((ids, action[:, None]), dim=1)
         active &= action.ne(EOS)
