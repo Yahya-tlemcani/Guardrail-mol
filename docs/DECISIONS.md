@@ -13,3 +13,8 @@
 - Les graines sont fixées pour Python, NumPy et Torch. Torch signale les opérations GPU sans implémentation déterministe. Des résultats légèrement différents restent possibles selon le matériel et les versions logicielles.
 - Le pilote ZINC250k a démarré sur le commit `51e9b58`. Le smoke test suivant inclut la vérification des log-probabilités de rollout et une graine d’évaluation appariée par itération. Comparer les régimes à l’intérieur d’une même exécution.
 - Le protocole ZINC250k complet, la vérification sur T4 et le balayage PPO sur le corpus complet sont **NOT RUN**. Le poste local ne fournit pas de GPU CUDA. Les figures du smoke test et du pilote ne valident pas les objectifs de performance à l’échelle cible.
+
+- Les étapes de préparation, d’entraînement et d’évaluation partagent une commande orchestratrice afin de réutiliser la même partition par graine. Les fonctions restent appelables séparément depuis les modules Python.
+- La couverture sur P_test est empirique. Une répartition par scaffolds peut créer un décalage entre calibration et test dès avant l’optimisation. La propriété d’échangeabilité doit être examinée avant d’interpréter un écart à la couverture nominale.
+- Les cinq variantes PPO ont été exécutées sur le corpus local. Les mesures du pilote ZINC et du corpus local restent distinctes.
+- Les dépendances du cœur ont été vérifiées sur Python 3.11 sous Windows. Les dépendances des paliers ultérieurs, le notebook Colab et les durées sur T4 restent à vérifier.

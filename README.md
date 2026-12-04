@@ -35,4 +35,4 @@ python scripts/make_figures.py --run experiments/zinc_pilot --figures experiment
 
 Les variantes `fewer_labels`, `lower_kl`, `longer`, `higher_lr` et `smaller_judge` s’exécutent avec `--r0-only --trial NOM --output experiments/sweep/NOM`. Ajouter `--fast` pour la version locale de diagnostic. Le générateur de rapport accepte `--sweep experiments/sweep`.
 
-Voir [Architecture](docs/ARCHITECTURE.md), [Décisions](docs/DECISIONS.md) et [Résultats](docs/RESULTS.md).
+Voir [Architecture](docs/ARCHITECTURE.md), [Décisions](docs/DECISIONS.md) et [Résultats du smoke](docs/RESULTS.md) et [Résultats du pilote](docs/RESULTS_PILOT.md).

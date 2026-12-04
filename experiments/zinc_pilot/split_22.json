@@ -1,0 +1,8 @@
+{
+  "P_judge_train": 121,
+  "P_val": 100,
+  "P_cal": 90,
+  "P_test": 120,
+  "P_gen": 500,
+  "P_unlab": 265
+}

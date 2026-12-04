@@ -1,0 +1,63 @@
+{
+  "config": {
+    "target": "qed",
+    "seeds": [
+      11,
+      22,
+      33
+    ],
+    "members": 2,
+    "judge_width": 16,
+    "judge_depth": 2,
+    "judge_epochs": 15,
+    "lm_width": 24,
+    "lm_depth": 1,
+    "heads": 2,
+    "lm_epochs": 4,
+    "train_batch": 32,
+    "eval_size": 64,
+    "sample_size": 256,
+    "rl_steps": 6,
+    "rl_batch": 48,
+    "ppo_epochs": 2,
+    "lr": 3e-05,
+    "kl": 0.03,
+    "gamma": 1,
+    "gae": 0.95,
+    "clip": 0.2,
+    "entropy": 0.01,
+    "alpha": 0.1,
+    "width": 0.5,
+    "similarity": 0.35,
+    "floor": 0,
+    "recal_every": 2,
+    "budget": 32,
+    "vae_epochs": 3,
+    "pools": {
+      "P_judge_train": 120,
+      "P_val": 100,
+      "P_cal": 90,
+      "P_test": 120,
+      "P_gen": 500
+    },
+    "max_length": 62,
+    "keep_checkpoints": true
+  },
+  "git": "51e9b58867d5768f373fe7d55fdb93656781f10f",
+  "fast": false,
+  "device": "cpu",
+  "python": "3.11.0",
+  "cleaned": 1196,
+  "selfies_length_cap": 61,
+  "data_sha256": "5eff598eaa19c3a37fb2b15d5340d2664de9ffbf8b3f8a9181d884bf80baa3a8",
+  "data_limit": 1200,
+  "trial": null,
+  "packages": {
+    "torch": "2.6.0+cu118",
+    "torch-geometric": "2.6.1",
+    "rdkit": "2024.9.6",
+    "selfies": "2.2.0",
+    "numpy": "2.1.3",
+    "matplotlib": "3.10.1"
+  }
+}
