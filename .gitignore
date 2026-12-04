@@ -12,3 +12,4 @@ experiments/**/samples.csv
 !/experiments/zinc_pilot/samples.csv
 /experiments/sweep/*/*.csv
 !/experiments/sweep/*/rl.csv
+experiments/**/completed_seeds/

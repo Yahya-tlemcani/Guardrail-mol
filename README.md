@@ -49,3 +49,14 @@ Les exécutions sur corpus réutilisent le prétraitement dans `data/preprocesse
 5. **4:30–5:00 · Limite.** Le pilote vérifie le fonctionnement du protocole à petite échelle. Le run ZINC250k complet a été interrompu dans Colab. Gate M1 reste ouvert tant que les résultats requis sur le corpus complet ne sont pas disponibles.
 
 [Rapport chiffré du pilote](docs/RESULTS_PILOT.md)
+
+
+## Reprendre une exécution interrompue
+
+Relancer la même commande avec le même dossier de sortie et l’option `--resume`.
+Dans le notebook Colab, remplacer `RESUME=()` par `RESUME=(--resume)` avant de
+relancer la cellule du protocole complet. Le script réutilise les graines entièrement
+terminées et reconstruit les tableaux CSV. Il reprend une graine incomplète depuis le
+début. La reprise vérifie le corpus, la configuration, la révision Git et l’environnement
+logiciel et matériel enregistré. Les anciennes exécutions créées sans journal de graines
+peuvent servir de résultats partiels, mais leur graine en cours ne peut pas être reprise.

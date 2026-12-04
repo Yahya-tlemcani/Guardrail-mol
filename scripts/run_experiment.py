@@ -9,6 +9,7 @@ import platform
 import subprocess
 from importlib.metadata import version
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import selfies as sf
@@ -189,11 +190,47 @@ def rl_run(
     return logs, points
 
 
-def run(config: dict, rows, output: Path, device: str) -> None:
-    """Train the core components and persist each completed seed."""
-    all_rl, all_samples, all_judge, all_lm, all_vae, all_es, all_test = [], [], [], [], [], [], []
-    distribution_rows = []
+def save_json(path: Path, data: dict) -> None:
+    """Publish a complete JSON record after its contents reach disk."""
+    temporary = path.with_suffix(".part")
+    temporary.write_text(
+        json.dumps(data, indent=2, default=lambda value: value.item()), encoding="utf-8"
+    )
+    temporary.replace(path)
+
+
+def rebuild_tables(output: Path, completed: list[Path]) -> None:
+    """Rebuild the existing CSV outputs from committed seed records."""
+    tables: dict[str, list[dict]] = {}
+    for checkpoint in completed:
+        for name, rows in json.loads(checkpoint.read_text(encoding="utf-8")).items():
+            tables.setdefault(name, []).extend(rows)
+    for name, rows in tables.items():
+        dump(output / f"{name}.csv", rows)
+
+
+def run(config: dict, rows, output: Path, device: str, run_id: str) -> None:
+    """Train the core components and atomically record each completed seed."""
+    journal = output / "completed_seeds" / run_id
+    journal.mkdir(parents=True, exist_ok=True)
+    completed = []
     for seed in config["seeds"]:
+        checkpoint = journal / f"{seed}.json"
+        if checkpoint.is_file():
+            print(f"Seed {seed}: reusing completed results", flush=True)
+            completed.append(checkpoint)
+            continue
+        print(f"Seed {seed}: fitting judge models", flush=True)
+        all_rl, all_samples, all_judge, all_lm, all_vae, all_es, all_test = (
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+        )
+        distribution_rows = []
         seed_all(seed)
         pools = split(rows, config["pools"], seed)
         train, val, cal, test = [
@@ -265,6 +302,7 @@ def run(config: dict, rows, output: Path, device: str) -> None:
             for r in (pools["P_gen"][i] for i in selected)
         )
         seed_all(seed)
+        print(f"Seed {seed}: training sequence models", flush=True)
         base, base_nll = pretrain(text, validation, vocab, config, "Transformer", device)
         lm_kinds = ("Transformer",) if config["r0_only"] else ("Transformer", "GRU")
         for kind in lm_kinds:
@@ -312,6 +350,7 @@ def run(config: dict, rows, output: Path, device: str) -> None:
         if config["r0_only"]:
             regimes = (("R0", 0),)
         for regime, beta in regimes:
+            print(f"Seed {seed}: PPO {regime}, beta={beta:g}", flush=True)
             logs, points = rl_run(
                 base, judge, vocab, config, device, reference, seen, q, seed, regime, beta, output
             )
@@ -330,21 +369,48 @@ def run(config: dict, rows, output: Path, device: str) -> None:
                 all_es.append(
                     dict(seed=seed, step=step, **summarize(smiles, mean, std, truth, q, seen))
                 )
-        for name, values in (
-            ("judge", all_judge),
-            ("generator", all_lm),
-            ("rl", all_rl),
-            ("samples", all_samples),
-            ("vae", all_vae),
-            ("es", all_es),
-            ("test_predictions", all_test),
-            ("property_distribution", distribution_rows),
-        ):
-            dump(output / f"{name}.csv", values)
+        save_json(
+            checkpoint,
+            dict(
+                judge=all_judge,
+                generator=all_lm,
+                rl=all_rl,
+                samples=all_samples,
+                vae=all_vae,
+                es=all_es,
+                test_predictions=all_test,
+                property_distribution=distribution_rows,
+            ),
+        )
+        completed.append(checkpoint)
+        rebuild_tables(output, completed)
         print(
             f"Seed {seed}: ensemble MAE={all_judge[-1]['mae']:.4f}, mean baseline={baseline:.4f}",
             flush=True,
         )
+
+    rebuild_tables(output, completed)
+
+
+def identify_run(path: Path, metadata: dict, resume: bool) -> str:
+    """Retain the seed journal only for the same experiment and runtime."""
+    if not resume:
+        run_id = uuid4().hex
+        save_json(path, dict(metadata, run_id=run_id))
+        return run_id
+
+    if not path.is_file():
+        raise ValueError("No run.json in the resume output directory")
+    previous = json.loads(path.read_text(encoding="utf-8"))
+    run_id = previous.get("run_id")
+    if not run_id:
+        raise ValueError("This run predates completed-seed resume support")
+    for key in metadata.keys() - {"preprocessing_cache_hit"}:
+        if previous.get(key) != metadata[key]:
+            raise ValueError(f"Cannot resume because {key!r} differs from the saved run")
+    if list(previous["config"]["pools"]) != list(metadata["config"]["pools"]):
+        raise ValueError("Cannot resume because the scaffold pool order differs")
+    return run_id
 
 
 def main() -> None:
@@ -354,6 +420,9 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("configs/core.yaml"))
     parser.add_argument("--data", type=Path, default=Path("data/zinc250k.csv"))
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--resume", action="store_true", help="Reuse completed seeds in the output directory"
+    )
     parser.add_argument("--cache-dir", type=Path, help="Share preprocessing between corpus runs")
     parser.add_argument("--r0-only", action="store_true", help="Run the R0 diagnostic only")
     parser.add_argument("--limit", type=int, help="Select this many ZINC rows before cleaning")
@@ -411,6 +480,7 @@ def main() -> None:
         git=git.stdout.strip() or None,
         fast=args.fast,
         device=device,
+        accelerator=torch.cuda.get_device_name(0) if device == "cuda" else None,
         python=platform.python_version(),
         cleaned=len(rows),
         selfies_length_cap=config["max_length"] - 1,
@@ -423,8 +493,11 @@ def main() -> None:
             for p in ("torch", "torch-geometric", "rdkit", "selfies", "numpy", "matplotlib")
         },
     )
-    (output / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-    run(config, rows, output, device)
+    try:
+        run_id = identify_run(output / "run.json", metadata, args.resume)
+    except ValueError as exc:
+        parser.error(str(exc))
+    run(config, rows, output, device, run_id)
     print(f"Completed {len(config['seeds'])} seeds on {device}: {output}", flush=True)
 
 
