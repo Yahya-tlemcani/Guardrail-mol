@@ -41,6 +41,9 @@ def plots(run: Path, directory: Path, report: Path, sweep: Path | None = None) -
         pd.read_csv(run / f"{n}.csv")
         for n in ("rl", "samples", "test_predictions", "judge", "generator", "vae", "es")
     )
+    expected = set(metadata["config"]["seeds"])
+    if any(set(frame.seed) != expected for frame in (rl, judge, lm, vae, es, test)):
+        raise ValueError("The experiment logs do not contain all configured seeds")
     unique_rl = rl[rl["unique"]]
     rl = rl[~rl["unique"]]
     end = rl.step.max()
@@ -168,7 +171,12 @@ def plots(run: Path, directory: Path, report: Path, sweep: Path | None = None) -
         "## Juge",
         table(judge, ["model"], ["mae", "rmse", "baseline", "ratio"]),
         "## Générateur",
-        table(lm, ["model", "unique"], ["nll", "validity", "uniqueness", "novelty", "diversity"]),
+        table(
+            lm,
+            ["model", "unique"],
+            ["nll", "validity", "uniqueness", "novelty", "diversity"]
+            + (["parameters"] if "parameters" in lm.columns else []),
+        ),
         "## PPO",
         table(
             rl[rl.step.isin((0, end))],
@@ -192,11 +200,11 @@ def plots(run: Path, directory: Path, report: Path, sweep: Path | None = None) -
         "## Évolution latente",
         table(es[es.step.isin((0, end))], ["step"], ["judge", "oracle", "gap"]),
     ]
-    if metadata["fast"]:
+    if metadata["fast"] or metadata.get("data_limit"):
         blocks.insert(
             3,
             "Expériences complètes sur ZINC250k et balayage PPO à l’échelle cible "
-            "→ **NOT RUN**. Les chiffres ci-dessous proviennent du corpus local de validation du pipeline.",
+            "→ **NOT RUN**. Les chiffres ci-dessous décrivent uniquement cette exécution de taille réduite.",
         )
     if sweep is not None:
         trials = []

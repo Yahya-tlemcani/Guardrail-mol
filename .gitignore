@@ -9,3 +9,6 @@ checkpoints/
 *.ckpt
 experiments/**/samples.csv
 !/experiments/fast/samples.csv
+!/experiments/zinc_pilot/samples.csv
+/experiments/sweep/*/*.csv
+!/experiments/sweep/*/rl.csv

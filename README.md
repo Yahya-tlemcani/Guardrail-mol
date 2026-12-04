@@ -24,7 +24,7 @@ python scripts/run_experiment.py
 python scripts/make_figures.py
 ```
 
-La configuration complète se trouve dans `configs/core.yaml`. Le programme sélectionne CUDA si disponible et conserve les poids et les journaux par exécution. Le notebook Colab cible un GPU T4 et utilise Drive pour conserver les points de reprise.
+La configuration complète se trouve dans `configs/core.yaml`. Le programme sélectionne CUDA si disponible et conserve les poids et les journaux par exécution. Le notebook Colab cible un GPU T4 et utilise Drive pour conserver les poids de modèle.
 
 Le pilote charge un échantillon déterministe de ZINC250k et réduit la capacité des modèles et la durée d’entraînement.
 

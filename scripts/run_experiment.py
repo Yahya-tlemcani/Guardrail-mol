@@ -32,10 +32,12 @@ from guardrail_mol.utils import seed_all
 def dump(path: Path, rows: list[dict]) -> None:
     """Write aligned experiment rows to CSV."""
     if rows:
-        with path.open("w", encoding="utf-8", newline="") as handle:
+        temporary = path.with_suffix(".part")
+        with temporary.open("w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
+        temporary.replace(path)
 
 
 def labels(smiles: list[str], oracle: Oracle, target: str) -> np.ndarray:
