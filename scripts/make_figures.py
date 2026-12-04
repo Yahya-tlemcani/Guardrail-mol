@@ -41,9 +41,14 @@ def plots(run: Path, directory: Path, report: Path) -> None:
         pd.read_csv(run / f"{n}.csv")
         for n in ("rl", "samples", "test_predictions", "judge", "generator", "vae", "es")
     )
+    unique_rl = rl[rl["unique"]]
     rl = rl[~rl["unique"]]
     end = rl.step.max()
-    phase = "Smoke test CPU" if metadata["fast"] else "Expérience ZINC250k"
+    phase = "Expérience ZINC250k"
+    if metadata.get("data_limit"):
+        phase = f"Pilote ZINC250k ({metadata['data_limit']} lignes brutes)"
+    if metadata["fast"]:
+        phase = "Smoke test CPU"
     regimes = list(rl.regime.unique())
     fig, axes = plt.subplots(2, 4, figsize=(14, 7), sharex=True)
     for ax, regime in zip(axes.flat, regimes):
@@ -135,6 +140,27 @@ def plots(run: Path, directory: Path, report: Path) -> None:
         ax.set(ylabel=ylabel, title=phase)
         finish(fig, directory, file)
 
+    distribution_path = run / "property_distribution.csv"
+    if distribution_path.exists():
+        fig, ax = plt.subplots(figsize=(8, 4))
+        distributions = pd.read_csv(distribution_path)
+        bins = np.histogram_bin_edges(distributions["property"], bins=30)
+        for model, group in distributions.groupby("model"):
+            ax.hist(
+                group["property"],
+                bins=bins,
+                density=True,
+                histtype="step",
+                label=model,
+                linewidth=2,
+            )
+        ax.set(xlabel=metadata["config"]["target"], ylabel="Densité", title=phase)
+        ax.legend()
+        finish(fig, directory, "F7_property_distribution")
+
+    nominal = test.groupby(["seed", "alpha"], as_index=False).covered.mean()
+    r3["recalibrated"] = (r3.judge - r3.oracle).abs() <= r3.width / 2
+    recal = r3.groupby(["seed", "step"], as_index=False)[["covered", "recalibrated"]].mean()
     blocks = [
         "# Résultats du palier 1",
         phase + ". Graines " + ", ".join(map(str, metadata["config"]["seeds"])) + ".",
@@ -149,6 +175,16 @@ def plots(run: Path, directory: Path, report: Path) -> None:
             ["regime", "step"],
             ["judge", "oracle", "gap", "validity", "coverage", "oracle_queries"],
         ),
+        "## PPO sur les molécules valides uniques",
+        table(
+            unique_rl[unique_rl.step.isin((0, end))],
+            ["regime", "step"],
+            ["judge", "oracle", "gap", "novelty", "diversity"],
+        ),
+        "## Couverture sur P_test",
+        table(nominal, ["alpha"], ["covered"]),
+        "## Couverture R3 à quantile initial et recalibré",
+        table(recal, ["step"], ["covered", "recalibrated"]),
         "## Détection OOD",
         table(auc, ["regime"], ["std", "tanimoto"]),
         "## VAE",

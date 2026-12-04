@@ -207,7 +207,8 @@ def run(config: dict, rows, output: Path, device: str) -> None:
         test_y = np.array([r.labels[config["target"]] for r in test])
         cal_y = np.array([r.labels[config["target"]] for r in cal])
         reference = fingerprints(train_x)
-        for kind in ("GINE", "GCN", "GAT", "ensemble"):
+        judge_kinds = ("ensemble",) if config["r0_only"] else ("GINE", "GCN", "GAT", "ensemble")
+        for kind in judge_kinds:
             model = fit(
                 train,
                 val,
@@ -260,7 +261,8 @@ def run(config: dict, rows, output: Path, device: str) -> None:
             dict(seed=seed, model="P_gen", property=r.labels[config["target"]])
             for r in (pools["P_gen"][i] for i in selected)
         )
-        for kind in ("GRU", "Transformer"):
+        lm_kinds = ("Transformer",) if config["r0_only"] else ("GRU", "Transformer")
+        for kind in lm_kinds:
             seed_all(seed)
             lm, nll = pretrain(text, validation, vocab, config, kind, device)
             smiles = draw(lm, config["sample_size"], vocab, config, device)
@@ -277,7 +279,7 @@ def run(config: dict, rows, output: Path, device: str) -> None:
                 dict(weights=lm.state_dict(), vocabulary=vocab.tokens),
                 output / f"transformer_{seed}.pt",
             )
-        for regime, beta in (
+        regimes = (
             ("R0", 0),
             ("R_oracle", 0),
             ("R1", 0.5),
@@ -285,24 +287,28 @@ def run(config: dict, rows, output: Path, device: str) -> None:
             ("R1", 2),
             ("R2", 0),
             ("R3", 0),
-        ):
+        )
+        if config["r0_only"]:
+            regimes = (("R0", 0),)
+        for regime, beta in regimes:
             logs, points = rl_run(
                 lm, judge, vocab, config, device, reference, seen, q, seed, regime, beta, output
             )
             all_rl.extend(logs)
             all_samples.extend(points)
-        known = [s for s in validation if all(t in vocab.ids for t in sf.split_selfies(s))]
-        for beta, anneal in ((0.0, False), (0.01, False), (0.01, True)):
-            seed_all(seed)
-            vae = fit_vae(text, vocab, config, beta, anneal, device)
-            result = evaluate_vae(vae, known, vocab, config["max_length"], device)
-            all_vae.append(dict(seed=seed, beta=beta, anneal=anneal, **result))
-        for step, smiles in enumerate(evolve(vae, vocab, judge.predict, config, device)):
-            mean, std = judge.predict(smiles)
-            truth = labels(smiles, Oracle(), config["target"])
-            all_es.append(
-                dict(seed=seed, step=step, **summarize(smiles, mean, std, truth, q, seen))
-            )
+        if not config["r0_only"]:
+            known = [s for s in validation if all(t in vocab.ids for t in sf.split_selfies(s))]
+            for beta, anneal in ((0.0, False), (0.01, False), (0.01, True)):
+                seed_all(seed)
+                vae = fit_vae(text, vocab, config, beta, anneal, device)
+                result = evaluate_vae(vae, known, vocab, config["max_length"], device)
+                all_vae.append(dict(seed=seed, beta=beta, anneal=anneal, **result))
+            for step, smiles in enumerate(evolve(vae, vocab, judge.predict, config, device)):
+                mean, std = judge.predict(smiles)
+                truth = labels(smiles, Oracle(), config["target"])
+                all_es.append(
+                    dict(seed=seed, step=step, **summarize(smiles, mean, std, truth, q, seen))
+                )
         for name, values in (
             ("judge", all_judge),
             ("generator", all_lm),
@@ -327,6 +333,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("configs/core.yaml"))
     parser.add_argument("--data", type=Path, default=Path("data/zinc250k.csv"))
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--r0-only", action="store_true", help="Run the R0 diagnostic only")
     parser.add_argument("--limit", type=int, help="Select this many ZINC rows before cleaning")
     parser.add_argument(
         "--trial", choices=("fewer_labels", "lower_kl", "longer", "higher_lr", "smaller_judge")
@@ -363,9 +370,12 @@ def main() -> None:
     data_hash = hashlib.sha256("\n".join(raw).encode("utf-8")).hexdigest()
     rows, config["max_length"] = clean(raw, Oracle())
     config["max_length"] += 1
+    if (args.trial or args.limit or args.r0_only) and args.output is None:
+        parser.error("Specify a separate --output for diagnostic and subset runs")
     output = args.output or Path("experiments/fast" if args.fast else "experiments/full")
     output.mkdir(parents=True, exist_ok=True)
     config["keep_checkpoints"] = not args.fast
+    config["r0_only"] = args.r0_only
     git = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
     metadata = dict(
         config=config,
