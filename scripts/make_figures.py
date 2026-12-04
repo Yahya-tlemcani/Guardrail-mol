@@ -33,7 +33,7 @@ def table(frame: pd.DataFrame, keys: list[str], columns: list[str]) -> str:
     return "\n".join(lines)
 
 
-def plots(run: Path, directory: Path, report: Path) -> None:
+def plots(run: Path, directory: Path, report: Path, sweep: Path | None = None) -> None:
     """Build the experiment plots and aggregate tables."""
     directory.mkdir(parents=True, exist_ok=True)
     metadata = json.loads((run / "run.json").read_text(encoding="utf-8"))
@@ -198,6 +198,25 @@ def plots(run: Path, directory: Path, report: Path) -> None:
             "Expériences complètes sur ZINC250k et balayage PPO à l’échelle cible "
             "→ **NOT RUN**. Les chiffres ci-dessous proviennent du corpus local de validation du pipeline.",
         )
+    if sweep is not None:
+        trials = []
+        for trial in sorted(sweep.iterdir()):
+            if not (trial / "rl.csv").is_file():
+                continue
+            trial_data = pd.read_csv(trial / "rl.csv")
+            trial_data = trial_data[~trial_data["unique"]]
+            for seed, group in trial_data.sort_values("step").groupby("seed"):
+                columns = ["judge", "oracle", "gap"]
+                change = group.iloc[-1][columns] - group.iloc[0][columns]
+                trials.append(dict(seed=seed, trial=trial.name, **change.to_dict()))
+        if trials:
+            blocks.extend(
+                [
+                    "## Sensibilité PPO R0",
+                    "Variation entre le dernier point et le point initial sur le corpus local.",
+                    table(pd.DataFrame(trials), ["trial"], ["judge", "oracle", "gap"]),
+                ]
+            )
     for path in sorted(directory.glob("F*.png")):
         try:
             link = path.resolve().relative_to(report.parent.parent.resolve()).as_posix()
@@ -212,6 +231,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fast", action="store_true")
     parser.add_argument("--run", type=Path)
+    parser.add_argument("--sweep", type=Path)
     parser.add_argument("--figures", type=Path, default=Path("experiments/figures"))
     parser.add_argument("--report", type=Path, default=Path("docs/RESULTS.md"))
     args = parser.parse_args()
@@ -219,6 +239,7 @@ def main() -> None:
         args.run or Path("experiments/fast" if args.fast else "experiments/full"),
         args.figures,
         args.report,
+        args.sweep,
     )
 
 
