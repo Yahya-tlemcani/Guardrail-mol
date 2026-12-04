@@ -1,0 +1,6 @@
+flwr==1.17.0
+opacus==1.5.3
+transformers==4.50.3
+peft==0.15.1
+bitsandbytes==0.45.4
+accelerate==1.5.2
