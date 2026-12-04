@@ -1,0 +1,49 @@
+target: qed
+seeds: [11, 22, 33]
+members: 5
+judge_width: 128
+judge_depth: 4
+judge_epochs: 60
+lm_width: 256
+lm_depth: 4
+heads: 8
+lm_epochs: 10
+train_batch: 128
+eval_size: 1000
+sample_size: 10000
+rl_steps: 60
+rl_batch: 256
+ppo_epochs: 4
+lr: 0.00003
+kl: 0.03
+gamma: 1
+gae: 0.95
+clip: 0.2
+entropy: 0.01
+alpha: 0.1
+width: 0.5
+similarity: 0.35
+floor: 0
+recal_every: 10
+budget: 64
+vae_epochs: 10
+pools: {P_judge_train: 5000, P_val: 5000, P_cal: 2000, P_test: 5000, P_gen: 200000}
+fast:
+  members: 2
+  judge_width: 16
+  judge_depth: 2
+  judge_epochs: 4
+  lm_width: 24
+  lm_depth: 1
+  heads: 2
+  lm_epochs: 3
+  train_batch: 32
+  eval_size: 24
+  sample_size: 48
+  rl_steps: 2
+  rl_batch: 16
+  ppo_epochs: 2
+  recal_every: 1
+  budget: 12
+  vae_epochs: 2
+  pools: {P_judge_train: 25, P_val: 13, P_cal: 13, P_test: 13, P_gen: 55}
