@@ -38,3 +38,14 @@ Les variantes `fewer_labels`, `lower_kl`, `longer`, `higher_lr` et `smaller_judg
 Voir [Architecture](docs/ARCHITECTURE.md), [Décisions](docs/DECISIONS.md) et [Résultats du smoke](docs/RESULTS.md) et [Résultats du pilote](docs/RESULTS_PILOT.md).
 
 Les exécutions sur corpus réutilisent le prétraitement dans `data/preprocessed/`. Dans Colab, le notebook place ce cache dans Drive. Pour partager un cache entre exécutions dans un autre dossier, utiliser `--cache-dir CHEMIN`. Le cache est associé à l’empreinte du corpus et aux versions de RDKit, SELFIES et NumPy.
+
+
+## Présenter le pilote en cinq minutes
+
+1. **0:00–1:00 · Problème.** Le générateur reçoit la note d’un juge GNN. RDKit calcule indépendamment le QED sur les mêmes molécules. Expliquer pourquoi un écart peut exister dès le premier tirage, avant l’optimisation PPO.
+2. **1:00–2:00 · Protocole.** Présenter l’échantillon de 1 200 lignes ZINC250k et les trois graines (11, 22, 33). Les scaffolds sont disjoints entre les pools. Le MAE moyen du juge sur le test est de 0,1116, contre 0,1153 pour la prédiction par la moyenne du train.
+3. **2:00–3:30 · Courbe centrale.** Afficher [la figure F1](experiments/figures/pilot/F1_judge_oracle.pdf). Dans R0, l’écart juge–oracle passe de 0,3703 à 0,3835. Le score du juge reste proche de 0,74 et le score oracle baisse de 0,3691 à 0,3563. Ce pilote ne permet pas de conclure que PPO apprend à maximiser une erreur du juge.
+4. **3:30–4:30 · Couverture.** Afficher [la figure F2](experiments/figures/pilot/F2_coverage.pdf). En fin de pilote, R3 couvre 90,97 % des molécules valides évaluées en moyenne, avec 96 requêtes oracle de recalibrage par graine. Comparer la couverture aux [courbes de risque et de couverture](experiments/figures/pilot/F3_risk_coverage.pdf) pour discuter le compromis avec l’abstention.
+5. **4:30–5:00 · Limite.** Le pilote vérifie le fonctionnement du protocole à petite échelle. Le run ZINC250k complet a été interrompu dans Colab. Gate M1 reste ouvert tant que les résultats requis sur le corpus complet ne sont pas disponibles.
+
+[Rapport chiffré du pilote](docs/RESULTS_PILOT.md)
