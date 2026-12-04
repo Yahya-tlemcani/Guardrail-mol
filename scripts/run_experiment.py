@@ -18,7 +18,7 @@ from rdkit import RDLogger
 
 from guardrail_mol.data import clean, smoke_smiles, split
 from guardrail_mol.eval import summarize
-from guardrail_mol.generator import Vocabulary, pretrain, sample
+from guardrail_mol.generator import Vocabulary, matched_gru_width, pretrain, sample
 from guardrail_mol.generator.vae import evaluate_vae, evolve, fit_vae
 from guardrail_mol.judge import fit
 from guardrail_mol.judge.conformal import calibrate, radius
@@ -261,10 +261,19 @@ def run(config: dict, rows, output: Path, device: str) -> None:
             dict(seed=seed, model="P_gen", property=r.labels[config["target"]])
             for r in (pools["P_gen"][i] for i in selected)
         )
-        lm_kinds = ("Transformer",) if config["r0_only"] else ("GRU", "Transformer")
+        seed_all(seed)
+        base, base_nll = pretrain(text, validation, vocab, config, "Transformer", device)
+        lm_kinds = ("Transformer",) if config["r0_only"] else ("Transformer", "GRU")
         for kind in lm_kinds:
-            seed_all(seed)
-            lm, nll = pretrain(text, validation, vocab, config, kind, device)
+            lm, nll = base, base_nll
+            if kind == "GRU":
+                seed_all(seed)
+                lm_config = dict(config)
+                lm_config["lm_width"] = matched_gru_width(
+                    base, len(vocab.tokens), config["lm_depth"]
+                )
+                lm, nll = pretrain(text, validation, vocab, lm_config, kind, device)
+            parameters = sum(p.numel() for p in lm.parameters())
             smiles = draw(lm, config["sample_size"], vocab, config, device)
             predictions = judge.predict(smiles)
             truth = labels(smiles, Oracle(), config["target"])
@@ -273,10 +282,19 @@ def run(config: dict, rows, output: Path, device: str) -> None:
             )
             for unique in (False, True):
                 metrics = summarize(smiles, *predictions, truth, q, seen, unique)
-                all_lm.append(dict(seed=seed, model=kind, nll=nll, unique=unique, **metrics))
+                all_lm.append(
+                    dict(
+                        seed=seed,
+                        model=kind,
+                        nll=nll,
+                        parameters=parameters,
+                        unique=unique,
+                        **metrics,
+                    )
+                )
         if config["keep_checkpoints"]:
             torch.save(
-                dict(weights=lm.state_dict(), vocabulary=vocab.tokens),
+                dict(weights=base.state_dict(), vocabulary=vocab.tokens),
                 output / f"transformer_{seed}.pt",
             )
         regimes = (
@@ -292,7 +310,7 @@ def run(config: dict, rows, output: Path, device: str) -> None:
             regimes = (("R0", 0),)
         for regime, beta in regimes:
             logs, points = rl_run(
-                lm, judge, vocab, config, device, reference, seen, q, seed, regime, beta, output
+                base, judge, vocab, config, device, reference, seen, q, seed, regime, beta, output
             )
             all_rl.extend(logs)
             all_samples.extend(points)

@@ -73,6 +73,25 @@ class LanguageModel(nn.Module):
         return self.token_head(x), self.value_head(x).squeeze(-1)
 
 
+def matched_gru_width(reference: LanguageModel, tokens: int, depth: int) -> int:
+    """Find the GRU hidden width closest to the reference parameter count."""
+    reference_count = sum(parameter.numel() for parameter in reference.parameters())
+    recurrent_factor = 6 * depth
+    linear_factor = recurrent_factor + 2 * tokens + 1
+    constant = tokens + 1
+    root = (
+        -linear_factor
+        + (linear_factor**2 + 4 * recurrent_factor * (reference_count - constant)) ** 0.5
+    ) / (2 * recurrent_factor)
+    candidates = (max(1, int(root)), max(1, int(root) + 1))
+    return min(
+        candidates,
+        key=lambda width: abs(
+            recurrent_factor * width**2 + linear_factor * width + constant - reference_count
+        ),
+    )
+
+
 def distribution(logits: torch.Tensor) -> Categorical:
     """Define the policy over SELFIES tokens and EOS at temperature one."""
     logits = logits.clone()

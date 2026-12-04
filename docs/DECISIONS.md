@@ -6,7 +6,7 @@
 
 - Le téléchargement utilise le dépôt d’origine tel qu’il est hébergé sous l’organisation the-matter-lab. Le script vérifie la taille exacte et le SHA-256 du CSV avant de le remplacer.
 - Les propriétés sont recalculées par RDKit dès le nettoyage. Le rapport utilise QED comme expérience principale et la configuration autorise logP ou TPSA.
-- Le GRU partage la largeur et la profondeur du Transformer. Le nombre total de paramètres diffère selon l’architecture. La comparaison à nombre de paramètres strictement apparié reste ouverte.
+- La largeur du GRU minimise l’écart entre son nombre de paramètres et celui du Transformer. Le pilote lancé antérieurement compare les deux modèles à largeur et profondeur identiques.
 - Les séquences de validation contenant des tokens absents de P_gen sont écartées du calcul de la NLL. Le vocabulaire repose exclusivement sur P_gen.
 - Le facteur d’échelle conformal inclut le même epsilon pendant la calibration et l’inférence. Un rang supérieur à la taille de l’échantillon produit un intervalle infini. R2 et R3 s’abstiennent lorsque sa largeur dépasse le seuil. Une couverture élevée doit donc être lue avec les courbes de risque et d’acceptation.
 - La diversité est calculée sur un sous-échantillon reproductible de 512 molécules au plus. Les statistiques de descripteurs portent sur les molécules valides. Le taux de validité est mesuré sur tous les tirages.
