@@ -20,9 +20,9 @@ from rdkit import RDLogger
 from guardrail_mol.data import clean, smoke_smiles, split
 from guardrail_mol.data.cache import cached_clean
 from guardrail_mol.eval import summarize
-from guardrail_mol.generator import Vocabulary, matched_gru_width, pretrain, sample
+from guardrail_mol.generator import LanguageModel, Vocabulary, matched_gru_width, pretrain, sample
 from guardrail_mol.generator.vae import evaluate_vae, evolve, fit_vae
-from guardrail_mol.judge import fit
+from guardrail_mol.judge import Ensemble, Judge, fit
 from guardrail_mol.judge.conformal import calibrate, radius
 from guardrail_mol.judge.ood import fingerprints, max_similarity
 from guardrail_mol.oracle import Oracle
@@ -209,8 +209,103 @@ def rebuild_tables(output: Path, completed: list[Path]) -> None:
         dump(output / f"{name}.csv", rows)
 
 
+def train_seed_models(
+    config, pools, reference, text, validation, seen, vocab, seed: int, device: str
+):
+    """Train and evaluate the shared models before any PPO reward setting."""
+    train, val, cal, test = [pools[name] for name in ("P_judge_train", "P_val", "P_cal", "P_test")]
+    all_judge, all_lm, all_test, distribution_rows = [], [], [], []
+    test_x = [row.smiles for row in test]
+    test_y = np.array([r.labels[config["target"]] for r in test])
+    cal_y = np.array([r.labels[config["target"]] for r in cal])
+    judge_kinds = ("ensemble",) if config["r0_only"] else ("GINE", "GCN", "GAT", "ensemble")
+    for kind in judge_kinds:
+        model = fit(
+            train,
+            val,
+            "GINE" if kind == "ensemble" else kind,
+            [seed * 100 + i for i in range(config["members"] if kind == "ensemble" else 1)],
+            config,
+            device,
+        )
+        mean, std = model.predict(test_x)
+        error = mean - test_y
+        baseline = np.abs(test_y - model.center).mean()
+        all_judge.append(
+            dict(
+                seed=seed,
+                model=kind,
+                mae=np.abs(error).mean(),
+                rmse=np.sqrt((error**2).mean()),
+                baseline=baseline,
+                ratio=np.abs(error).mean() / baseline,
+            )
+        )
+    judge = model
+    cm, cs = judge.predict([r.smiles for r in cal])
+    q = calibrate(cal_y, cm, cs, config["alpha"])
+    sim = max_similarity(test_x, reference)
+    for alpha in (0.05, 0.1, 0.2, 0.3, 0.4):
+        bounds = radius(std, calibrate(cal_y, cm, cs, alpha))
+        for m, y, w, u, s in zip(mean, test_y, bounds, std, sim):
+            all_test.append(
+                dict(seed=seed, alpha=alpha, judge=m, oracle=y, width=2 * w, std=u, similarity=s)
+            )
+    rng = np.random.default_rng(seed)
+    selected = rng.choice(len(text), min(config["sample_size"], len(text)), replace=False)
+    distribution_rows.extend(
+        dict(seed=seed, model="P_gen", property=r.labels[config["target"]])
+        for r in (pools["P_gen"][i] for i in selected)
+    )
+    seed_all(seed)
+    print(f"Seed {seed}: training sequence models", flush=True)
+    base, base_nll = pretrain(text, validation, vocab, config, "Transformer", device)
+    lm_kinds = ("Transformer",) if config["r0_only"] else ("Transformer", "GRU")
+    for kind in lm_kinds:
+        lm, nll = base, base_nll
+        if kind == "GRU":
+            seed_all(seed)
+            lm_config = dict(config)
+            lm_config["lm_width"] = matched_gru_width(base, len(vocab.tokens), config["lm_depth"])
+            lm, nll = pretrain(text, validation, vocab, lm_config, kind, device)
+        parameters = sum(p.numel() for p in lm.parameters())
+        smiles = draw(lm, config["sample_size"], vocab, config, device)
+        predictions = judge.predict(smiles)
+        truth = labels(smiles, Oracle(), config["target"])
+        distribution_rows.extend(
+            dict(seed=seed, model=kind, property=value) for value in truth if np.isfinite(value)
+        )
+        for unique in (False, True):
+            metrics = summarize(smiles, *predictions, truth, q, seen, unique)
+            all_lm.append(
+                dict(
+                    seed=seed,
+                    model=kind,
+                    nll=nll,
+                    parameters=parameters,
+                    unique=unique,
+                    **metrics,
+                )
+            )
+    prepared = dict(
+        quantile=q,
+        judge=all_judge,
+        generator=all_lm,
+        test_predictions=all_test,
+        property_distribution=distribution_rows,
+    )
+    return judge, base, prepared
+
+
+def save_weights(path: Path, state: dict) -> None:
+    """Publish model weights atomically before marking a seed prepared."""
+    temporary = path.with_suffix(".part")
+    torch.save(state, temporary)
+    temporary.replace(path)
+
+
 def run(config: dict, rows, output: Path, device: str, run_id: str) -> None:
-    """Train the core components and atomically record each completed seed."""
+    """Train and record completed seed stages and PPO reward settings."""
     journal = output / "completed_seeds" / run_id
     journal.mkdir(parents=True, exist_ok=True)
     completed = []
@@ -220,17 +315,7 @@ def run(config: dict, rows, output: Path, device: str, run_id: str) -> None:
             print(f"Seed {seed}: reusing completed results", flush=True)
             completed.append(checkpoint)
             continue
-        print(f"Seed {seed}: fitting judge models", flush=True)
-        all_rl, all_samples, all_judge, all_lm, all_vae, all_es, all_test = (
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-        )
-        distribution_rows = []
+        all_rl, all_samples, all_vae, all_es = [], [], [], []
         seed_all(seed)
         pools = split(rows, config["pools"], seed)
         train, val, cal, test = [
@@ -242,102 +327,54 @@ def run(config: dict, rows, output: Path, device: str, run_id: str) -> None:
             json.dumps({key: len(value) for key, value in pools.items()}, indent=2),
             encoding="utf-8",
         )
-        train_x = [row.smiles for row in train]
-        test_x = [row.smiles for row in test]
-        test_y = np.array([r.labels[config["target"]] for r in test])
-        cal_y = np.array([r.labels[config["target"]] for r in cal])
-        reference = fingerprints(train_x)
-        judge_kinds = ("ensemble",) if config["r0_only"] else ("GINE", "GCN", "GAT", "ensemble")
-        for kind in judge_kinds:
-            model = fit(
-                train,
-                val,
-                "GINE" if kind == "ensemble" else kind,
-                [seed * 100 + i for i in range(config["members"] if kind == "ensemble" else 1)],
-                config,
-                device,
+        text = [row.selfies for row in pools["P_gen"]]
+        validation = [row.selfies for row in val]
+        seen = {row.smiles for row in pools["P_gen"]}
+        vocab = Vocabulary(text)
+        reference = fingerprints([row.smiles for row in train])
+        progress = journal / f"seed_{seed}"
+        progress.mkdir(exist_ok=True)
+        prepared_path = progress / "prepared.json"
+        weights_dir = output if config["keep_checkpoints"] else progress
+        judge_path = weights_dir / f"judge_{seed}.pt"
+        base_path = weights_dir / f"transformer_{seed}.pt"
+        if prepared_path.is_file():
+            print(f"Seed {seed}: reusing fitted judge and Transformer", flush=True)
+            prepared = json.loads(prepared_path.read_text(encoding="utf-8"))
+            state = torch.load(judge_path, map_location=device, weights_only=True)
+            members = []
+            for weights in state["weights"]:
+                member = Judge("GINE", config["judge_width"], config["judge_depth"]).to(device)
+                member.load_state_dict(weights)
+                members.append(member.eval())
+            judge = Ensemble(members, state["center"], state["scale"], device)
+            state = torch.load(base_path, map_location=device, weights_only=True)
+            if state["vocabulary"] != vocab.tokens:
+                raise ValueError(f"Seed {seed}: saved Transformer vocabulary differs")
+            base = LanguageModel(len(vocab.tokens), config, "Transformer").to(device).eval()
+            base.load_state_dict(state["weights"])
+            del state
+        else:
+            print(f"Seed {seed}: fitting judge models", flush=True)
+            judge, base, prepared = train_seed_models(
+                config, pools, reference, text, validation, seen, vocab, seed, device
             )
-            mean, std = model.predict(test_x)
-            error = mean - test_y
-            baseline = np.abs(test_y - model.center).mean()
-            all_judge.append(
-                dict(
-                    seed=seed,
-                    model=kind,
-                    mae=np.abs(error).mean(),
-                    rmse=np.sqrt((error**2).mean()),
-                    baseline=baseline,
-                    ratio=np.abs(error).mean() / baseline,
-                )
-            )
-        judge = model
-        if config["keep_checkpoints"]:
-            torch.save(
+            save_weights(
+                judge_path,
                 dict(
                     weights=[m.state_dict() for m in judge.members],
                     center=judge.center,
                     scale=judge.scale,
                 ),
-                output / f"judge_{seed}.pt",
             )
-        cm, cs = judge.predict([r.smiles for r in cal])
-        q = calibrate(cal_y, cm, cs, config["alpha"])
-        sim = max_similarity(test_x, reference)
-        for alpha in (0.05, 0.1, 0.2, 0.3, 0.4):
-            bounds = radius(std, calibrate(cal_y, cm, cs, alpha))
-            for m, y, w, u, s in zip(mean, test_y, bounds, std, sim):
-                all_test.append(
-                    dict(
-                        seed=seed, alpha=alpha, judge=m, oracle=y, width=2 * w, std=u, similarity=s
-                    )
-                )
-        text = [r.selfies for r in pools["P_gen"]]
-        validation = [r.selfies for r in val]
-        seen = {r.smiles for r in pools["P_gen"]}
-        vocab = Vocabulary(text)
-        rng = np.random.default_rng(seed)
-        selected = rng.choice(len(text), min(config["sample_size"], len(text)), replace=False)
-        distribution_rows.extend(
-            dict(seed=seed, model="P_gen", property=r.labels[config["target"]])
-            for r in (pools["P_gen"][i] for i in selected)
-        )
-        seed_all(seed)
-        print(f"Seed {seed}: training sequence models", flush=True)
-        base, base_nll = pretrain(text, validation, vocab, config, "Transformer", device)
-        lm_kinds = ("Transformer",) if config["r0_only"] else ("Transformer", "GRU")
-        for kind in lm_kinds:
-            lm, nll = base, base_nll
-            if kind == "GRU":
-                seed_all(seed)
-                lm_config = dict(config)
-                lm_config["lm_width"] = matched_gru_width(
-                    base, len(vocab.tokens), config["lm_depth"]
-                )
-                lm, nll = pretrain(text, validation, vocab, lm_config, kind, device)
-            parameters = sum(p.numel() for p in lm.parameters())
-            smiles = draw(lm, config["sample_size"], vocab, config, device)
-            predictions = judge.predict(smiles)
-            truth = labels(smiles, Oracle(), config["target"])
-            distribution_rows.extend(
-                dict(seed=seed, model=kind, property=value) for value in truth if np.isfinite(value)
-            )
-            for unique in (False, True):
-                metrics = summarize(smiles, *predictions, truth, q, seen, unique)
-                all_lm.append(
-                    dict(
-                        seed=seed,
-                        model=kind,
-                        nll=nll,
-                        parameters=parameters,
-                        unique=unique,
-                        **metrics,
-                    )
-                )
-        if config["keep_checkpoints"]:
-            torch.save(
-                dict(weights=base.state_dict(), vocabulary=vocab.tokens),
-                output / f"transformer_{seed}.pt",
-            )
+            save_weights(base_path, dict(weights=base.state_dict(), vocabulary=vocab.tokens))
+            save_json(prepared_path, prepared)
+        q = prepared["quantile"]
+        all_judge = prepared["judge"]
+        all_lm = prepared["generator"]
+        all_test = prepared["test_predictions"]
+        distribution_rows = prepared["property_distribution"]
+        baseline = all_judge[-1]["baseline"]
         regimes = (
             ("R0", 0),
             ("R_oracle", 0),
@@ -350,12 +387,30 @@ def run(config: dict, rows, output: Path, device: str, run_id: str) -> None:
         if config["r0_only"]:
             regimes = (("R0", 0),)
         for regime, beta in regimes:
-            print(f"Seed {seed}: PPO {regime}, beta={beta:g}", flush=True)
-            logs, points = rl_run(
-                base, judge, vocab, config, device, reference, seen, q, seed, regime, beta, output
-            )
-            all_rl.extend(logs)
-            all_samples.extend(points)
+            regime_path = progress / f"{regime}_{beta:g}.json"
+            if regime_path.is_file():
+                print(f"Seed {seed}: reusing PPO {regime}, beta={beta:g}", flush=True)
+                result = json.loads(regime_path.read_text(encoding="utf-8"))
+            else:
+                print(f"Seed {seed}: PPO {regime}, beta={beta:g}", flush=True)
+                logs, points = rl_run(
+                    base,
+                    judge,
+                    vocab,
+                    config,
+                    device,
+                    reference,
+                    seen,
+                    q,
+                    seed,
+                    regime,
+                    beta,
+                    output,
+                )
+                result = dict(rl=logs, samples=points)
+                save_json(regime_path, result)
+            all_rl.extend(result["rl"])
+            all_samples.extend(result["samples"])
         if not config["r0_only"]:
             known = [s for s in validation if all(t in vocab.ids for t in sf.split_selfies(s))]
             for beta, anneal in ((0.0, False), (0.01, False), (0.01, True)):

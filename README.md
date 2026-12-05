@@ -56,7 +56,8 @@ Les exécutions sur corpus réutilisent le prétraitement dans `data/preprocesse
 Relancer la même commande avec le même dossier de sortie et l’option `--resume`.
 Dans le notebook Colab, remplacer `RESUME=()` par `RESUME=(--resume)` avant de
 relancer la cellule du protocole complet. Le script réutilise les graines entièrement
-terminées et reconstruit les tableaux CSV. Il reprend une graine incomplète depuis le
-début. La reprise vérifie le corpus, la configuration, la révision Git et l’environnement
+terminées et reconstruit les tableaux CSV. Pour une graine incomplète, il réutilise
+le juge et le Transformer enregistrés ainsi que les régimes PPO terminés. Un régime
+PPO interrompu reprend au début de ce régime. La reprise vérifie le corpus, la configuration, la révision Git et l’environnement
 logiciel et matériel enregistré. Les anciennes exécutions créées sans journal de graines
 peuvent servir de résultats partiels, mais leur graine en cours ne peut pas être reprise.
