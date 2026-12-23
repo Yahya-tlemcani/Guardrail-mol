@@ -61,3 +61,12 @@ le juge et le Transformer enregistrés ainsi que les régimes PPO terminés. Un 
 PPO interrompu reprend au début de ce régime. La reprise vérifie le corpus, la configuration, la révision Git et l’environnement
 logiciel et matériel enregistré. Les anciennes exécutions créées sans journal de graines
 peuvent servir de résultats partiels, mais leur graine en cours ne peut pas être reprise.
+
+## Parcours accéléré pour la soutenance
+
+```sh
+python scripts/run_extensions.py
+python scripts/report_extensions.py
+```
+
+[Résultats complémentaires](docs/RESULTS_DEFENSE.md) et [couverture du référentiel](docs/THEMES_COVERAGE.md). Le protocole intégral reste différé.

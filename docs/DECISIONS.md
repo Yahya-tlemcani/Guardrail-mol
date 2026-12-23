@@ -18,3 +18,9 @@
 - La couverture sur P_test est empirique. Une répartition par scaffolds peut créer un décalage entre calibration et test dès avant l’optimisation. La propriété d’échangeabilité doit être examinée avant d’interpréter un écart à la couverture nominale.
 - Les cinq variantes PPO ont été exécutées sur le corpus local. Les mesures du pilote ZINC et du corpus local restent distinctes.
 - Les dépendances du cœur ont été vérifiées sur Python 3.11 sous Windows. Les dépendances des paliers ultérieurs, le notebook Colab et les durées sur T4 restent à vérifier.
+
+## Adaptation au délai de soutenance
+
+- Le protocole intégral reste différé à la suite des limites GPU et du délai. Les paliers complémentaires utilisent un échantillon ZINC de 1 200 lignes, trois graines et des modèles graphes réduits.
+- FedAvg est simulé localement. La confidentialité utilise un GNN dense et le mécanisme gaussien sur gradients individuels. Le budget est conditionnel à une partition et à des dimensions fixées publiquement.
+- L'agent utilise une récupération TF-IDF et une politique déterministe sur quatre cas synthétiques, avec action de suppression simulée. Les résultats ne permettent pas de généraliser aux LLM.
