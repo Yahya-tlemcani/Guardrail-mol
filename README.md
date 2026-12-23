@@ -71,3 +71,5 @@ python scripts/report_extensions.py
 ```
 
 [Résultats complémentaires](docs/RESULTS_DEFENSE.md) et [couverture du référentiel](docs/THEMES_COVERAGE.md). Le protocole intégral reste différé.
+
+[Déroulement de la démonstration et questions du jury](docs/DEMO.md).
