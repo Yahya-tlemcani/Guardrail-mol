@@ -89,6 +89,21 @@ def main():
         "Quatre scénarios synthétiques, planificateur déterministe et outils simulés. QLoRA sur LLM ouvert reste NOT RUN.",
         "![Résultats](../experiments/defense/figures/extensions.png)",
     ]
+    lora_path = args.run.parent / "trace_lora.json"
+    if lora_path.is_file():
+        lora = pd.DataFrame(json.loads(lora_path.read_text(encoding="utf-8")))
+        lora["model"] = "Transformer miniature + LoRA"
+        blocks.extend(
+            [
+                "## Adaptation à faible rang",
+                table(
+                    lora, ["model"], ["before", "after", "parameters", "trainable", "adapter_bytes"]
+                ),
+                "Préentraînement sur huit traces synthétiques, adaptation sur six traces et deux "
+                "requêtes de test par graine. Le modèle miniature illustre LoRA. La validation "
+                "QLoRA d’un LLM préentraîné reste à réaliser.",
+            ]
+        )
     args.output.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
 
 

@@ -24,3 +24,5 @@
 - Le protocole intégral reste différé à la suite des limites GPU et du délai. Les paliers complémentaires utilisent un échantillon ZINC de 1 200 lignes, trois graines et des modèles graphes réduits.
 - FedAvg est simulé localement. La confidentialité utilise un GNN dense et le mécanisme gaussien sur gradients individuels. Le budget est conditionnel à une partition et à des dimensions fixées publiquement.
 - L'agent utilise une récupération TF-IDF et une politique déterministe sur quatre cas synthétiques, avec action de suppression simulée. Les résultats ne permettent pas de généraliser aux LLM.
+
+- Le téléchargement de SmolLM2-135M a été interrompu après un avertissement d’espace disque insuffisant. Une adaptation LoRA sur un Transformer miniature préentraîné sur traces synthétiques fournit une démonstration mesurée. QLoRA sur un modèle ouvert demeure à exécuter.

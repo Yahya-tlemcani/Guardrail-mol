@@ -91,3 +91,11 @@ Le mécanisme DP utilise des gradients individuels et une comptabilité zCDP sur
 Quatre scénarios synthétiques, planificateur déterministe et outils simulés. QLoRA sur LLM ouvert reste NOT RUN.
 
 ![Résultats](../experiments/defense/figures/extensions.png)
+
+## Adaptation à faible rang
+
+| model | before | after | parameters | trainable | adapter_bytes |
+| --- | --- | --- | --- | --- | --- |
+| Transformer miniature + LoRA | 0.5 ± 0 | 1 ± 0 | 1.121e+04 ± 0 | 216 ± 0 | 864 ± 0 |
+
+Préentraînement sur huit traces synthétiques, adaptation sur six traces et deux requêtes de test par graine. Le modèle miniature illustre LoRA. La validation QLoRA d’un LLM préentraîné reste à réaliser.

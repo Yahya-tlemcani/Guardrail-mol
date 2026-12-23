@@ -3,7 +3,7 @@
 | Thème | Module | Expérience | Statut |
 |---|---|---|---|
 | 1 Transformers | Générateur | Transformer et GRU | Smoke et pilote mesurés |
-| 2 LLM et PEFT | Palier 5 | QLoRA et mémoire | Non exécuté (GPU / mémoire) |
+| 2 LLM et PEFT | Palier 5 | LoRA sur Transformer miniature | Mesuré (QLoRA LLM préentraîné non exécuté) |
 | 3 RAG | Palier 5 | Agent et récupération | Démonstration locale mesurée |
 | 5 VAE | Générateur | Ablation KL, interpolation et ES | Smoke et pilote mesurés |
 | 6 GNN | Juge | GINE, GCN et GAT | Smoke et pilote mesurés |

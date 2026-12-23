@@ -1,0 +1,29 @@
+[
+  {
+    "seed": 11,
+    "before": 0.5,
+    "after": 1.0,
+    "parameters": 11214,
+    "trainable": 216,
+    "adapter_bytes": 864,
+    "evaluation_cases": 2
+  },
+  {
+    "seed": 22,
+    "before": 0.5,
+    "after": 1.0,
+    "parameters": 11214,
+    "trainable": 216,
+    "adapter_bytes": 864,
+    "evaluation_cases": 2
+  },
+  {
+    "seed": 33,
+    "before": 0.5,
+    "after": 1.0,
+    "parameters": 11214,
+    "trainable": 216,
+    "adapter_bytes": 864,
+    "evaluation_cases": 2
+  }
+]

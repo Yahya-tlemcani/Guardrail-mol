@@ -66,6 +66,7 @@ peuvent servir de résultats partiels, mais leur graine en cours ne peut pas êt
 
 ```sh
 python scripts/run_extensions.py
+python scripts/trace_lora.py
 python scripts/report_extensions.py
 ```
 
