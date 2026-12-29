@@ -14,6 +14,22 @@ python scripts/demo.py --run experiments/demo_pilot
 
 Pour utiliser les checkpoints historiques déjà présents localement, lancer `python scripts/demo.py`.
 
+## Version visuelle hors ligne
+
+Depuis la racine du dépôt, exécuter `python scripts/demo.py --html GuardRail-Mol-demo.html`
+et ouvrir le fichier produit dans un navigateur. Avec un nouveau pilote, ajouter
+`--run experiments/demo_pilot`. Le navigateur affiche les résultats calculés au moment
+de l’export. Le fichier autonome contient les dessins RDKit et fonctionne hors ligne.
+
+1. Choisir une sortie du Transformer et comparer les deux scores.
+2. Choisir « Contrôle » puis « Afficher la décision ». Pour la graine 11 du pilote
+   enregistré, la largeur de 6,164 et la similarité de 0,11 entraînent l’abstention.
+3. Choisir « Exemple du test » si disponible. Le script sélectionne le premier exemple
+   de P_test qui satisfait les deux seuils. Il illustre une acceptation individuelle.
+
+Les exemples utilisent le Transformer avant PPO et la calibration initiale.
+Pour étudier le dernier lot R3, exécuter `python scripts/check_coverage.py`.
+
 ## Déroulement oral
 
 1. **Première minute — problème scientifique.** Une politique de génération optimise un juge appris. RDKit fournit un oracle QED calculable. Notre expérience mesure l'écart entre les deux sur les mêmes molécules.

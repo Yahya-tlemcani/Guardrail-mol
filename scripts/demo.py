@@ -4,10 +4,14 @@ import argparse
 import csv
 import hashlib
 import json
+from base64 import b64encode
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 import torch
+from rdkit import Chem
+from rdkit.Chem import Draw
 
 from guardrail_mol.data import split
 from guardrail_mol.data.cache import cached_clean
@@ -19,10 +23,24 @@ from guardrail_mol.oracle import Oracle
 from guardrail_mol.utils import seed_all
 
 
+def export_demo(path, cases, config):
+    """Embed the computed examples and RDKit drawings in a self-contained page."""
+    for case in cases:
+        image = Draw.MolToImage(Chem.MolFromSmiles(case["smiles"]), size=(720, 420))
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        case["image"] = b64encode(buffer.getvalue()).decode("ascii")
+    data = {"cases": cases, "width": config["width"], "similarity": config["similarity"]}
+    template = Path(__file__).with_name("demo.html").read_text(encoding="utf-8")
+    payload = json.dumps(data, allow_nan=False).replace("<", "\\u003c")
+    path.write_text(template.replace("__PILOT_DATA__", payload), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, default=Path("experiments/zinc_pilot"))
     parser.add_argument("--smiles", default="CCCCCCCCCCCCCCCC")
+    parser.add_argument("--html", type=Path, help="Export the computed cases for offline viewing")
     args = parser.parse_args()
     torch.set_num_threads(1)
     seed_all(11)
@@ -54,22 +72,55 @@ def main():
     lm.eval()
     ids = sample(lm, 8, config["max_length"], "cpu")
     smiles = [vocab.decode(row[1:].tolist()) for row in ids]
-    smiles = [s for s in smiles if s][:3] + [args.smiles]
+    smiles = [s for s in smiles if s][:3]
+    labels = [f"Transformer {i + 1}" for i in range(len(smiles))]
+    smiles.append(args.smiles)
+    labels.append("Contrôle")
+    if args.html:
+        # Include a separate, clearly identified test example for comparison.
+        test = [r.smiles for r in pools["P_test"]]
+        smiles.extend(test)
+        labels.extend(["Test"] * len(test))
     mean, std = judge.predict(smiles)
     fp = fingerprints([r.smiles for r in pools["P_judge_train"]])
     oracle = Oracle()
     print("Molécule | Juge | Oracle | Intervalle | Décision")
-    for s, m, u in zip(smiles, mean, std):
-        truth = oracle(s, "qed")
-        if truth is None or not np.isfinite(m):
+    cases = []
+    for label, s, m, u in zip(labels, smiles, mean, std):
+        if not np.isfinite(m):
             print(s, "| invalide | abstention")
             continue
         r = float(radius(u, q))
         similarity = float(max_similarity([s], fp)[0])
         accept = 2 * r <= config["width"] and similarity >= config["similarity"]
+        if label == "Test" and not accept:
+            continue
+        truth = oracle(s, "qed")
+        if truth is None:
+            print(s, "| invalide | abstention")
+            continue
         print(
             f"{s} | {m:.3f} | {truth:.3f} | [{m - r:.3f}, {m + r:.3f}] | {'acceptation' if accept else 'abstention'} (sim={similarity:.2f})"
         )
+        if args.html:
+            cases.append(
+                {
+                    "label": label,
+                    "smiles": s,
+                    "judge": float(m),
+                    "oracle": truth,
+                    "radius": r,
+                    "similarity": similarity,
+                    "accept": bool(accept),
+                }
+            )
+        if label == "Test":
+            break
+    if args.html:
+        if not cases:
+            parser.error("Aucune molécule valide pour la démonstration.")
+        export_demo(args.html, cases, config)
+        print(f"Démonstration hors ligne : {args.html.resolve()}")
 
 
 if __name__ == "__main__":

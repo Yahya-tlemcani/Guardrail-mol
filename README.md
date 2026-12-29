@@ -73,3 +73,14 @@ python scripts/report_extensions.py
 [Résultats complémentaires](docs/RESULTS_DEFENSE.md) et [couverture du référentiel](docs/THEMES_COVERAGE.md). Le protocole intégral reste différé.
 
 [Déroulement de la démonstration et questions du jury](docs/DEMO.md).
+
+## Couverture et abstention
+
+Sur les mêmes sorties R3 à l’étape 6, la couverture moyenne passe de 69,40 % à
+90,97 % en changeant le quantile. Les 189 sorties valides des trois graines
+restent toutes sous le seuil de similarité de 0,35. Ce contrôle utilise les
+journaux fournis dans le dépôt et fonctionne sans réentraîner les modèles.
+
+```sh
+python scripts/check_coverage.py
+```

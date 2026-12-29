@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GuardRail-Mol | Démonstration du pilote</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#f3f7f8;color:#0b2336;font:19px/1.45 Arial,sans-serif}
+header {background:#081d2c;color:white}
+header div,main {max-width:1240px;margin:auto;padding:24px 4%}
+header div {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header strong {font-size:30px}
+header span {color:#9de3d7;font-size:17px}
+nav {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 26px}
+button {font:inherit;font-weight:bold;border:1px solid #b4c9ce;color:#0b2336;
+  padding:10px 18px;cursor:pointer;background:white;border-radius:5px}
+button[aria-pressed=true],#reveal {background:#006f64;border-color:#006f64;color:white}
+button:hover {box-shadow:0 0 0 2px #69b7b0}
+article {display:grid;grid-template-columns:1fr 1fr;gap:5%}
+figure {margin:0;background:white;padding:18px 24px;align-self:start}
+img {display:block;width:100%;max-height:38vh;object-fit:contain}
+figcaption {font-size:16px;color:#385766;overflow-wrap:anywhere;margin-top:10px}
+h1 {font-size:clamp(25px,3vw,36px);line-height:1.15;margin:0 0 16px}
+p {margin:10px 0}
+dl {display:grid;grid-template-columns:1fr auto;align-items:center;margin:0}
+dt,dd {padding:10px 0;border-bottom:1px solid #bfd2d7;margin:0}
+dd {text-align:right;font-weight:bold;font-size:24px;font-variant-numeric:tabular-nums}
+#decision {font-size:32px;color:#a3421e;font-weight:bold;margin-top:20px}
+#decision.accepted {color:#006f64}
+#reason {font-size:18px}
+#reveal {margin-top:20px}
+footer {font-size:16px;color:#405b68;margin-top:30px}
+@media(max-width:790px) {article {display:block}figure {margin-bottom:24px}body{font-size:16px}dd{font-size:19px}}
+</style>
+<header><div><strong>GuardRail-Mol</strong><span>Pilote ZINC250k, graine 11 · Résultats enregistrés</span></div></header>
+<main>
+<nav aria-label="Choix de la molécule"></nav>
+<article>
+<figure>
+<img alt="Structure moléculaire dessinée par RDKit">
+<figcaption></figcaption>
+</figure>
+<section aria-live="polite">
+<h1>Le juge peut-il se prononcer ?</h1>
+<dl>
+<dt>QED prédit par le juge</dt><dd id="judge"></dd>
+<dt>QED calculé par RDKit</dt><dd id="oracle"></dd>
+<dt>Écart juge − oracle</dt><dd id="gap"></dd>
+<dt>Intervalle brut</dt><dd id="interval"></dd>
+</dl>
+<div id="result" hidden>
+<p id="decision"></p>
+<p id="reason"></p>
+</div>
+<button id="reveal">Afficher la décision</button>
+</section>
+</article>
+<footer>Le juge accepte si la largeur de l’intervalle est au plus <strong id="limit"></strong>
+et si la similarité maximale avec l’entraînement atteint <strong id="minimum"></strong>.
+Les bornes brutes peuvent dépasser l’échelle du QED de 0 à 1.</footer>
+</main>
+<script>
+const data = __PILOT_DATA__;
+const get = id => document.getElementById(id);
+const number = (value, digits=3) => value.toFixed(digits).replace('.', ',').replace('-', '−');
+get('limit').textContent = number(data.width, 2);
+get('minimum').textContent = number(data.similarity, 2);
+const nav = document.querySelector('nav');
+function display(item, button) {
+  for (const other of nav.children) other.setAttribute('aria-pressed', other === button);
+  document.querySelector('img').src = 'data:image/png;base64,' + item.image;
+  document.querySelector('figcaption').textContent = 'SMILES  ' + item.smiles;
+  get('judge').textContent = number(item.judge);
+  get('oracle').textContent = number(item.oracle);
+  get('gap').textContent = number(item.judge - item.oracle);
+  get('interval').textContent = number(item.judge - item.radius) + ' à ' + number(item.judge + item.radius);
+  get('decision').textContent = item.accept ? 'Acceptation' : 'Abstention';
+  get('decision').classList.toggle('accepted', item.accept);
+  const width = 2 * item.radius;
+  const size = width <= data.width ? 'respecte' : 'dépasse';
+  const similarity = item.similarity >= data.similarity ? 'atteint' : 'reste sous';
+  get('reason').textContent = 'La largeur de ' + number(width) + ' ' + size +
+    ' le maximum de ' + number(data.width, 2) + '. La similarité de ' +
+    number(item.similarity, 2) + ' ' + similarity + ' le minimum de ' + number(data.similarity, 2) + '.';
+  get('result').hidden = true;
+  get('reveal').textContent = 'Afficher la décision';
+}
+for (const item of data.cases) {
+  const button = document.createElement('button');
+  button.textContent = item.label === 'Test' ? 'Exemple du test' : item.label;
+  button.onclick = () => display(item, button);
+  nav.append(button);
+}
+get('reveal').onclick = () => {
+  get('result').hidden = !get('result').hidden;
+  get('reveal').textContent = get('result').hidden ? 'Afficher la décision' : 'Masquer la décision';
+};
+nav.firstElementChild.click();
+</script>
+</html>
